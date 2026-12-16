@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import android.webkit.*
 import androidx.webkit.WebViewAssetLoader
 
@@ -23,8 +24,6 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        startForegroundService(Intent(this, KeepAliveService::class.java))
-        askNoBatteryOpt()
 
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this)).build()
@@ -56,6 +55,20 @@ class MainActivity : Activity() {
             }
         }
         web.loadUrl("https://appassets.androidplatform.net/index.html")
+        startKeepAliveService()
+        askNoBatteryOpt()
+    }
+
+    private fun startKeepAliveService() {
+        val intent = Intent(this, KeepAliveService::class.java)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+            else startService(intent)
+        } catch (e: IllegalStateException) {
+            Toast.makeText(this, "Service d'arrière-plan indisponible : ${e.message}", Toast.LENGTH_LONG).show()
+        } catch (e: SecurityException) {
+            Toast.makeText(this, "Autorisation du service refusée : ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onActivityResult(rq: Int, rs: Int, d: Intent?) {
