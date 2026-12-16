@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
+import android.widget.ScrollView
+import android.widget.TextView
 import android.webkit.*
 import androidx.webkit.WebViewAssetLoader
 
@@ -15,6 +18,21 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        try {
+            initializeWebView()
+        } catch (e: Exception) {
+            Log.e("IAStartup", "Unable to initialize the app", e)
+            val details = TextView(this).apply {
+                text = "Erreur au démarrage :\n\n${Log.getStackTraceString(e)}"
+                textSize = 14f
+                setTextIsSelectable(true)
+                setPadding(24, 24, 24, 24)
+            }
+            setContentView(ScrollView(this).apply { addView(details) })
+        }
+    }
+
+    private fun initializeWebView() {
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         web = WebView(this)
