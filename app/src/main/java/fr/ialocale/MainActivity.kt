@@ -1,16 +1,10 @@
 package fr.ialocale
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
-import android.widget.Toast
 import android.webkit.*
 import androidx.webkit.WebViewAssetLoader
 
@@ -21,10 +15,6 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         web = WebView(this)
@@ -55,20 +45,6 @@ class MainActivity : Activity() {
             }
         }
         web.loadUrl("https://appassets.androidplatform.net/index.html")
-        startKeepAliveService()
-        askNoBatteryOpt()
-    }
-
-    private fun startKeepAliveService() {
-        val intent = Intent(this, KeepAliveService::class.java)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
-            else startService(intent)
-        } catch (e: IllegalStateException) {
-            Toast.makeText(this, "Service d'arrière-plan indisponible : ${e.message}", Toast.LENGTH_LONG).show()
-        } catch (e: SecurityException) {
-            Toast.makeText(this, "Autorisation du service refusée : ${e.message}", Toast.LENGTH_LONG).show()
-        }
     }
 
     override fun onActivityResult(rq: Int, rs: Int, d: Intent?) {
@@ -78,16 +54,5 @@ class MainActivity : Activity() {
         } else super.onActivityResult(rq, rs, d)
     }
 
-    private fun askNoBatteryOpt() {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            try {
-                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")))
-            } catch (_: Exception) {}
-        }
-    }
-
     @Deprecated("") override fun onBackPressed() { if (web.canGoBack()) web.goBack() else moveTaskToBack(true) }
-    // Volontairement PAS de web.onPause() : l'IA continue ecran eteint.
 }
