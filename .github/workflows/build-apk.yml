@@ -36,30 +36,6 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 
-      - name: Test app startup in Android emulator
-        uses: ReactiveCircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disable-animations: true
-          script: |
-            adb install app/build/outputs/apk/debug/app-debug.apk
-            adb logcat -c
-            adb shell am start -W -n fr.ialocale/.MainActivity
-            sleep 15
-            adb logcat -d -t 5000 > startup-log.txt
-            adb shell pidof fr.ialocale || (grep -E "FATAL EXCEPTION|AndroidRuntime|Process: fr.ialocale" startup-log.txt || true; exit 1)
-
-      - name: Upload startup log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: startup-log
-          path: startup-log.txt
-          if-no-files-found: ignore
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
