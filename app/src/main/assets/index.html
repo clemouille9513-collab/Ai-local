@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<title>IA locale</title>
+<style>
+:root{--bg:#111318;--panel:#1a1d24;--panel2:#242832;--txt:#e8eaf0;--mut:#8b91a0;--acc:#7c9cff;--err:#ff6b6b;--me:#2b3a67}
+[data-theme=light]{--bg:#f5f6fa;--panel:#fff;--panel2:#e9ebf2;--txt:#1b1e27;--mut:#666d7d;--acc:#3a5bd9;--me:#dbe3ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,sans-serif}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--panel)}
+header h1{font-size:17px;margin:0;flex:1}
+#status{font-size:12px;color:var(--mut);text-align:right}
+nav{display:flex;overflow-x:auto;background:var(--panel);border-top:1px solid var(--panel2);border-bottom:1px solid var(--panel2)}
+nav button{flex:1 0 auto;padding:11px 14px;background:none;border:0;color:var(--mut);font-size:14px;border-bottom:2px solid transparent}
+nav button.on{color:var(--acc);border-color:var(--acc)}
+main{flex:1;min-height:0;position:relative}
+section{display:none;position:absolute;inset:0;overflow-y:auto;padding:14px}
+section.on{display:flex;flex-direction:column}
+#chatlog{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-bottom:8px}
+.msg{max-width:88%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+.msg.user{align-self:flex-end;background:var(--me);border-bottom-right-radius:4px}
+.msg.assistant{align-self:flex-start;background:var(--panel);border-bottom-left-radius:4px}
+.msg.sys{align-self:center;color:var(--mut);font-size:13px;background:none;text-align:center}
+#composer{display:flex;gap:8px;padding-top:8px;padding-bottom:env(safe-area-inset-bottom)}
+textarea,input[type=text],select{width:100%;background:var(--panel);color:var(--txt);border:1px solid var(--panel2);border-radius:12px;padding:10px;font:inherit}
+#input{flex:1;resize:none;max-height:120px}
+button.btn{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:10px 16px;font:inherit;font-weight:600}
+button.btn.sec{background:var(--panel2);color:var(--txt)}
+button.btn.dang{background:var(--err)}
+button:disabled{opacity:.5}
+.card{background:var(--panel);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 10px;font-size:15px}
+.row{margin-bottom:14px}
+.row label{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+.row label b{color:var(--acc);font-weight:600}
+.row small{color:var(--mut);display:block;margin-top:2px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.bar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.hist{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--panel2)}
+.hist span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist button{background:none;border:0;color:var(--mut);font-size:18px}
+.sw{display:flex;align-items:center;justify-content:space-between}
+.sw input{width:22px;height:22px;accent-color:var(--acc)}
+.tiny{font-size:12px;color:var(--mut)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧠 IA locale</h1>
+  <span id="status">Aucun modèle chargé</span>
+</header>
+<nav id="tabs">
+  <button data-t="chat" class="on">Chat</button>
+  <button data-t="model">Modèle</button>
+  <button data-t="gen">Génération</button>
+  <button data-t="sys">Prompt système</button>
+  <button data-t="hist">Historique</button>
+  <button data-t="app">Apparence</button>
+  <button data-t="about">Infos</button>
+</nav>
+<main>
+  <section id="t-chat" class="on">
+    <div id="chatlog"></div>
+    <div id="composer">
+      <textarea id="input" rows="1" placeholder="Écris ton message…"></textarea>
+      <button class="btn" id="send">Envoyer</button>
+    </div>
+  </section>
+
+  <section id="t-model">
+    <div class="card hide">
+      <h3>Moteur</h3>
+      <div class="row"><select id="backendSel">
+        <option value="auto">Auto (GPU si possible, sinon CPU)</option>
+        <option value="gpu">GPU (WebGPU, rapide)</option>
+        <option value="cpu">CPU (marche partout, plus lent)</option>
+      </select><small id="backendInfo"></small></div>
+    </div>
+    <div class="card">
+      <h3>Modèle</h3>
+      <div class="row"><select id="modelSel"></select><small id="modelInfo"></small></div>
+      <div class="row hide" id="customBox">
+        <input type="text" id="cRepo" placeholder="Dépôt HuggingFace (ex: Qwen/Qwen2.5-0.5B-Instruct-GGUF)" style="margin-bottom:6px">
+        <input type="text" id="cFile" placeholder="Fichier .gguf (ex: qwen2.5-0.5b-instruct-q4_k_m.gguf)">
+      </div>
+      <div class="row"><label>Taille du contexte <b id="ctxV"></b></label>
+        <input type="range" id="ctx" min="1024" max="8192" step="1024">
+        <small>Plus grand = plus de mémoire de conversation, mais plus de RAM.</small></div>
+      <div class="bar"><i id="pbar"></i></div>
+      <div class="tiny" id="ptxt">Télécharge un modèle une fois (ou importe un .gguf depuis ton téléphone), ensuite tout est hors ligne.</div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn" id="load">Charger</button>
+        <button class="btn sec" id="unload">Décharger</button>
+        <button class="btn sec" id="import">Importer un .gguf</button>
+        <input type="file" id="ggufFile" hidden>
+        <button class="btn dang" id="delcache">Vider le stockage</button>
+      </div>
+    </div>
+    <div class="card tiny" id="gpuInfo"></div>
+  </section>
+
+  <section id="t-gen">
+    <div class="card">
+      <h3>Paramètres de génération</h3>
+      <div id="genRows"></div>
+      <button class="btn sec" id="genReset">Valeurs par défaut</button>
+    </div>
+  </section>
+
+  <section id="t-sys">
+    <div class="card">
+      <h3>Prompt système</h3>
+      <div class="row"><select id="presetSel"></select></div>
+      <div class="row"><textarea id="sysPrompt" rows="8"></textarea></div>
+      <div class="row sw"><span>Répondre dans la langue de l'utilisateur</span><input type="checkbox" id="autoLang"></div>
+      <button class="btn" id="sysSave">Enregistrer</button>
+    </div>
+  </section>
+
+  <section id="t-hist">
+    <div class="card">
+      <h3>Conversations</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <button class="btn" id="newChat">Nouvelle</button>
+        <button class="btn sec" id="exportBtn">Exporter</button>
+        <button class="btn sec" id="importBtn">Importer</button>
+        <button class="btn dang" id="clearAll">Tout effacer</button>
+      </div>
+      <input type="file" id="importFile" accept=".json" hidden>
+      <div id="histList"></div>
+    </div>
+  </section>
+
+  <section id="t-app">
+    <div class="card">
+      <h3>Apparence & comportement</h3>
+      <div class="row"><label>Thème</label>
+        <select id="theme"><option value="dark">Sombre</option><option value="light">Clair</option></select></div>
+      <div class="row"><label>Taille du texte <b id="fsV"></b></label>
+        <input type="range" id="fs" min="13" max="22" step="1"></div>
+      <div class="row sw"><span>Affichage en streaming</span><input type="checkbox" id="stream"></div>
+      <div class="row sw"><span>Envoyer avec Entrée</span><input type="checkbox" id="enterSend"></div>
+      <div class="row sw"><span>Vibration à la fin de la réponse</span><input type="checkbox" id="vibe"></div>
+      <div class="row sw"><span>Afficher les stats (tokens/s)</span><input type="checkbox" id="stats"></div>
+    </div>
+  </section>
+
+  <section id="t-about">
+    <div class="card">
+      <h3>Infos</h3>
+      <p class="tiny">100 % local : après le téléchargement du modèle, plus aucune donnée ne sort de ton téléphone. Moteur : llama.cpp (WebAssembly) embarqué dans l'app. Fonctionne hors ligne, sans VPN, écran éteint (notification permanente). Conversations et réglages stockés dans ton navigateur.</p>
+      <p class="tiny">Astuce : dans Chrome, menu ⋮ → « Ajouter à l'écran d'accueil ».</p>
+      <div class="tiny" id="storeInfo"></div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const LS=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}};
+const SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+
+const WEBLLM_URL="https://esm.run/@mlc-ai/web-llm";
+const WLLAMA_VER="2.3.1";
+const WLLAMA_BASE=new URL("./wllama",location.href).href; // fichiers embarqués dans l'APK : aucun CDN, aucun souci de VPN
+
+const GEN_DEF={temperature:0.7,top_p:0.95,top_k:40,max_tokens:512,frequency_penalty:0,presence_penalty:0,repetition_penalty:1.1};
+const GEN_UI=[
+ ["temperature","Température",0,2,0.05,"Créativité : bas = précis, haut = varié."],
+ ["top_p","Top-p",0.05,1,0.05,"Ne garde que les mots les plus probables."],
+ ["top_k","Top-k (CPU)",1,100,1,"Nombre de candidats considérés (moteur CPU)."],
+ ["max_tokens","Longueur max de réponse",32,2048,32,"Nombre maximum de tokens générés."],
+ ["frequency_penalty","Pénalité de fréquence",-2,2,0.1,"Réduit les répétitions de mots déjà utilisés."],
+ ["presence_penalty","Pénalité de présence",-2,2,0.1,"Encourage les nouveaux sujets."],
+ ["repetition_penalty","Pénalité de répétition",0.8,1.5,0.05,"1 = désactivée."]
+];
+const PRESETS={
+ "Assistant général":"Tu es un assistant utile, clair et concis.",
+ "Prof patient":"Tu es un professeur patient. Explique étape par étape avec des exemples simples.",
+ "Codeur":"Tu es un développeur expert. Donne du code propre, commenté, et explique brièvement.",
+ "Traducteur":"Tu es un traducteur. Traduis fidèlement le texte de l'utilisateur dans la langue demandée.",
+ "Personnalisé":""
+};
+const GPU_MODELS=["Qwen2.5-1.5B-Instruct-q4f16_1-MLC","Llama-3.2-1B-Instruct-q4f16_1-MLC","gemma-2-2b-it-q4f16_1-MLC","SmolLM2-1.7B-Instruct-q4f16_1-MLC","Qwen2.5-3B-Instruct-q4f16_1-MLC","Llama-3.2-3B-Instruct-q4f16_1-MLC"];
+const CPU_MODELS=[
+ {id:"qwen05",label:"Qwen2.5 0.5B (rapide, ~400 Mo)",repo:"Qwen/Qwen2.5-0.5B-Instruct-GGUF",file:"qwen2.5-0.5b-instruct-q4_k_m.gguf"},
+ {id:"qwen15",label:"Qwen2.5 1.5B (équilibré, ~1,1 Go)",repo:"Qwen/Qwen2.5-1.5B-Instruct-GGUF",file:"qwen2.5-1.5b-instruct-q4_k_m.gguf"},
+ {id:"llama1",label:"Llama 3.2 1B (~800 Mo)",repo:"bartowski/Llama-3.2-1B-Instruct-GGUF",file:"Llama-3.2-1B-Instruct-Q4_K_M.gguf"},
+ {id:"gemma1",label:"Gemma 3 1B (~800 Mo)",repo:"unsloth/gemma-3-1b-it-GGUF",file:"gemma-3-1b-it-Q4_K_M.gguf"},
+ {id:"gemma2",label:"Gemma 2 2B (plus malin, ~1,7 Go)",repo:"bartowski/gemma-2-2b-it-GGUF",file:"gemma-2-2b-it-Q4_K_M.gguf"},
+ {id:"custom",label:"Personnalisé (dépôt HuggingFace)…"}
+];
+
+let S=Object.assign({backend:"auto",gpuModel:GPU_MODELS[0],cpuModel:"qwen05",cRepo:"",cFile:"",ctx:2048,gen:{...GEN_DEF},sys:PRESETS["Assistant général"],preset:"Assistant général",autoLang:true,theme:"dark",fs:16,stream:true,enterSend:false,vibe:true,stats:true},LS("s2",{}));
+S.gen=Object.assign({...GEN_DEF},S.gen);
+let chats=LS("chats",[]), cur=null, busy=false, abortCtl=null;
+let eng={kind:null,obj:null,lib:null}; // kind: "gpu" | "cpu"
+
+const save=()=>SV("s2",S), saveChats=()=>SV("chats",chats);
+const setStatus=t=>$("#status").textContent=t;
+
+/* ---------- Onglets ---------- */
+$$("#tabs button").forEach(b=>b.onclick=()=>{
+ $$("#tabs button").forEach(x=>x.classList.toggle("on",x===b));
+ $$("section").forEach(s=>s.classList.toggle("on",s.id==="t-"+b.dataset.t));
+ if(b.dataset.t==="hist")renderHist(); if(b.dataset.t==="about")storage();
+});
+
+/* ---------- Apparence ---------- */
+function applyUI(){
+ document.documentElement.dataset.theme=S.theme;
+ document.body.style.fontSize=S.fs+"px";
+ $("#theme").value=S.theme; $("#fs").value=S.fs; $("#fsV").textContent=S.fs+" px";
+ $("#stream").checked=S.stream; $("#enterSend").checked=S.enterSend; $("#vibe").checked=S.vibe; $("#stats").checked=S.stats;
+}
+$("#theme").onchange=e=>{S.theme=e.target.value;save();applyUI()};
+$("#fs").oninput=e=>{S.fs=+e.target.value;save();applyUI()};
+["stream","enterSend","vibe","stats"].forEach(k=>$("#"+k).onchange=e=>{S[k]=e.target.checked;save()});
+
+/* ---------- Génération ---------- */
+function buildGen(){
+ $("#genRows").innerHTML="";
+ for(const [k,l,min,max,step,h] of GEN_UI){
+  const d=document.createElement("div");d.className="row";
+  d.innerHTML=`<label>${l} <b id="v_${k}">${S.gen[k]}</b></label><input type="range" min="${min}" max="${max}" step="${step}" value="${S.gen[k]}"><small>${h}</small>`;
+  d.querySelector("input").oninput=e=>{S.gen[k]=+e.target.value;$("#v_"+k).textContent=S.gen[k];save()};
+  $("#genRows").appendChild(d);
+ }
+}
+$("#genReset").onclick=()=>{S.gen={...GEN_DEF};save();buildGen()};
+
+/* ---------- Prompt système ---------- */
+for(const p of Object.keys(PRESETS))$("#presetSel").add(new Option(p,p));
+$("#presetSel").onchange=e=>{S.preset=e.target.value;if(PRESETS[S.preset])$("#sysPrompt").value=PRESETS[S.preset]};
+$("#sysSave").onclick=()=>{S.sys=$("#sysPrompt").value;S.autoLang=$("#autoLang").checked;S.preset=$("#presetSel").value;save();sysMsg("Prompt système enregistré.")};
+
+/* ---------- Moteur / modèles ---------- */
+let gpuOK=false;
+async function detectGPU(){return false;
+ try{if(!navigator.gpu)return false;const a=await navigator.gpu.requestAdapter();return !!a}catch{return false}
+}
+const resolveBackend=()=>S.backend==="auto"?(gpuOK?"gpu":"cpu"):S.backend;
+
+function buildModels(){
+ const be=resolveBackend(), sel=$("#modelSel");
+ sel.innerHTML="";
+ if(be==="gpu"){
+  GPU_MODELS.forEach(id=>sel.add(new Option(id.replace("-MLC","").replace("-q4f16_1",""),id)));
+  sel.value=S.gpuModel;
+  $("#customBox").classList.add("hide");
+ }else{
+  CPU_MODELS.forEach(m=>sel.add(new Option(m.label,m.id)));
+  sel.value=S.cpuModel;
+  $("#customBox").classList.toggle("hide",S.cpuModel!=="custom");
+ }
+ $("#backendInfo").textContent=`Moteur utilisé : ${be==="gpu"?"GPU (WebGPU)":"CPU (llama.cpp WebAssembly)"}`;
+}
+$("#backendSel").onchange=e=>{S.backend=e.target.value;save();buildModels()};
+$("#modelSel").onchange=e=>{
+ if(resolveBackend()==="gpu")S.gpuModel=e.target.value; else S.cpuModel=e.target.value;
+ save();buildModels();
+};
+$("#cRepo").onchange=e=>{S.cRepo=e.target.value.trim();save()};
+$("#cFile").onchange=e=>{S.cFile=e.target.value.trim();save()};
+$("#ctx").oninput=e=>{S.ctx=+e.target.value;$("#ctxV").textContent=S.ctx;save()};
+
+const progress=(p,t)=>{$("#pbar").style.width=Math.round(p*100)+"%";$("#ptxt").textContent=t;setStatus(Math.round(p*100)+" %")};
+
+async function loadGPU(){
+ const webllm=await import(WEBLLM_URL);
+ const e=await webllm.CreateMLCEngine(S.gpuModel,{initProgressCallback:r=>progress(r.progress||0,r.text)},{context_window_size:S.ctx});
+ eng={kind:"gpu",obj:e,lib:webllm};
+ setStatus("✅ GPU · "+S.gpuModel.split("-")[0]+" "+(S.gpuModel.match(/(\d+(\.\d+)?B)/)||[""])[0]);
+}
+async function loadCPU(){
+ const {Wllama}=await import(`${WLLAMA_BASE}/index.js`);
+ const w=new Wllama({
+  "single-thread/wllama.wasm":`${WLLAMA_BASE}/single-thread/wllama.wasm`,
+  "multi-thread/wllama.wasm":`${WLLAMA_BASE}/multi-thread/wllama.wasm`
+ });
+ let repo,file,label;
+ if(S.cpuModel==="custom"){repo=S.cRepo;file=S.cFile;label=file;if(!repo||!file)throw new Error("Renseigne le dépôt et le fichier .gguf.")}
+ else{const m=CPU_MODELS.find(x=>x.id===S.cpuModel);repo=m.repo;file=m.file;label=m.label.split(" (")[0]}
+ let pendingFile=window.__pendingFile||null;
+ const prog=(l,t)=>progress(t?l/t:0,`Téléchargement ${(l/1e6).toFixed(0)} / ${(t/1e6).toFixed(0)} Mo`);
+ if(pendingFile){label=pendingFile.name;await w.loadModel([pendingFile],{n_ctx:S.ctx});window.__pendingFile=null;eng={kind:"cpu",obj:w,lib:null};setStatus("✅ CPU · "+label);return}
+ const canCache=location.protocol.startsWith("http")&&window.isSecureContext;
+ const viaMemory=async()=>{
+  sysMsg("Mode mémoire : le modèle est retéléchargé à chaque fois (page non sécurisée).");
+  const r=await fetch(`https://huggingface.co/${repo}/resolve/main/${file}`);
+  if(!r.ok)throw new Error("Téléchargement impossible ("+r.status+")");
+  const total=+r.headers.get("content-length")||0,rd=r.body.getReader(),parts=[];let got=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;prog(got,total)}
+  $("#ptxt").textContent="Chargement dans la mémoire…";
+  await w.loadModel([new Blob(parts)],{n_ctx:S.ctx});
+ };
+ if(canCache){
+  try{await w.loadModelFromHF(repo,file,{n_ctx:S.ctx,progressCallback:({loaded,total})=>prog(loaded,total)})}
+  catch(e){await viaMemory()}
+ }else await viaMemory();
+ eng={kind:"cpu",obj:w,lib:null};
+ setStatus("✅ CPU · "+label);
+}
+$("#load").onclick=async()=>{
+ $("#load").disabled=true;$("#ptxt").textContent="Chargement…";
+ await unloadEngine();
+ try{
+  const be=resolveBackend();
+  if(be==="gpu"){
+   try{await loadGPU()}
+   catch(e){
+    if(S.backend==="auto"){sysMsg("GPU refusé ("+(e.message||e).toString().slice(0,80)+"), bascule sur le CPU…");S.cpuModel=S.cpuModel||"qwen05";buildModels();await loadCPU()}
+    else throw e;
+   }
+  }else await loadCPU();
+  $("#ptxt").textContent="Modèle prêt, tu peux discuter.";
+  sysMsg("Modèle chargé ("+(eng.kind==="gpu"?"GPU":"CPU")+").");
+ }catch(e){$("#ptxt").textContent="Erreur : "+(e.message||e);setStatus("Erreur");eng={kind:null,obj:null,lib:null}}
+ $("#load").disabled=false;
+};
+async function unloadEngine(){
+ try{
+  if(eng.kind==="gpu")await eng.obj.unload();
+  else if(eng.kind==="cpu")await eng.obj.exit();
+ }catch{}
+ eng={kind:null,obj:null,lib:null};setStatus("Aucun modèle chargé");$("#pbar").style.width="0";
+}
+$("#unload").onclick=unloadEngine;
+$("#import").onclick=()=>$("#ggufFile").click();
+$("#ggufFile").onchange=e=>{const f=e.target.files[0];if(f){window.__pendingFile=f;$("#load").click()}};
+$("#delcache").onclick=async()=>{
+ if(!confirm("Supprimer les modèles téléchargés (libère de la place) ?"))return;
+ try{
+  if(eng.kind==="cpu")await eng.obj.cacheManager.clear();
+  else if(eng.kind==="gpu")await eng.lib.deleteModelAllInfoInCache(S.gpuModel);
+  else{
+   const keys=await caches.keys();for(const k of keys)await caches.delete(k);
+   try{const r=await navigator.storage.getDirectory();for await(const [n] of r.entries())await r.removeEntry(n,{recursive:true})}catch{}
+  }
+  sysMsg("Stockage vidé.");storage();
+ }catch(e){alert(e.message||e)}
+};
+
+/* ---------- Chat ---------- */
+const newChat=()=>{cur={id:Date.now(),title:"Nouvelle conversation",msgs:[]};chats.unshift(cur);saveChats();renderChat()};
+function addBubble(role,text){const d=document.createElement("div");d.className="msg "+role;d.textContent=text;$("#chatlog").appendChild(d);$("#chatlog").scrollTop=1e9;return d}
+function sysMsg(t){addBubble("sys",t)}
+function renderChat(){
+ $("#chatlog").innerHTML="";
+ if(!cur||!cur.msgs.length)sysMsg("Charge un modèle dans l'onglet « Modèle », puis écris ton message.");
+ cur?.msgs.forEach(m=>addBubble(m.role,m.content));
+}
+
+async function send(){
+ const t=$("#input").value.trim();if(!t||busy)return;
+ if(!eng.kind){sysMsg("Charge d'abord un modèle (onglet Modèle).");return}
+ if(!cur)newChat();
+ busy=true;$("#send").textContent="Stop";
+ if(!cur.msgs.length){cur.title=t.slice(0,40);$("#chatlog").innerHTML=""}
+ cur.msgs.push({role:"user",content:t});addBubble("user",t);$("#input").value="";
+ const out=addBubble("assistant","…");
+ const sys=S.sys+(S.autoLang?" Réponds dans la langue de l'utilisateur.":"");
+ const messages=[{role:"system",content:sys},...cur.msgs.map(m=>({role:m.role,content:m.content}))];
+ let full="",t0=performance.now(),n=0;
+ const g=S.gen;
+ try{
+  if(eng.kind==="gpu"){
+   const it=await eng.obj.chat.completions.create({messages,temperature:g.temperature,top_p:g.top_p,max_tokens:g.max_tokens,frequency_penalty:g.frequency_penalty,presence_penalty:g.presence_penalty,repetition_penalty:g.repetition_penalty,stream:true});
+   for await(const ch of it){
+    const d=ch.choices[0]?.delta?.content||"";
+    if(d){full+=d;n++;if(S.stream){out.textContent=full;$("#chatlog").scrollTop=1e9}}
+   }
+  }else{
+   abortCtl=new AbortController();
+   const ctxMsgs=messages;
+   const res=await eng.obj.createChatCompletion(ctxMsgs,{
+    nPredict:g.max_tokens,
+    sampling:{temp:g.temperature,top_p:g.top_p,top_k:g.top_k,penalty_repeat:g.repetition_penalty,penalty_freq:g.frequency_penalty,penalty_present:g.presence_penalty},
+    abortSignal:abortCtl.signal,
+    onNewToken:(tok,piece,text)=>{n++;full=text;if(S.stream){out.textContent=text;$("#chatlog").scrollTop=1e9}}
+   });
+   if(typeof res==="string"&&res)full=res;
+  }
+  out.textContent=full||"(réponse vide)";
+  if(S.stats){const s=(performance.now()-t0)/1000;sysMsg(`${n} tokens · ${(n/s).toFixed(1)} tok/s`)}
+  if(S.vibe&&navigator.vibrate)navigator.vibrate(60);
+ }catch(e){
+  if(!(e&&(e.name==="AbortError"||/abort/i.test(e.message||""))))out.textContent=full||("Erreur : "+(e.message||e));
+  else out.textContent=full||"(interrompu)";
+ }
+ cur.msgs.push({role:"assistant",content:full});saveChats();
+ busy=false;abortCtl=null;$("#send").textContent="Envoyer";
+}
+$("#send").onclick=()=>{
+ if(busy){if(eng.kind==="gpu")eng.obj.interruptGenerate();else abortCtl?.abort()}
+ else send();
+};
+$("#input").addEventListener("keydown",e=>{if(S.enterSend&&e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
+
+/* ---------- Historique ---------- */
+function renderHist(){
+ const l=$("#histList");l.innerHTML=chats.length?"":'<div class="tiny">Aucune conversation.</div>';
+ chats.forEach(c=>{
+  const d=document.createElement("div");d.className="hist";
+  d.innerHTML=`<span></span><button title="Supprimer">🗑</button>`;
+  d.querySelector("span").textContent=c.title;
+  d.querySelector("span").onclick=()=>{cur=c;renderChat();$('#tabs [data-t=chat]').click()};
+  d.querySelector("button").onclick=()=>{chats=chats.filter(x=>x!==c);if(cur===c)cur=null;saveChats();renderHist();renderChat()};
+  l.appendChild(d);
+ });
+}
+$("#newChat").onclick=()=>{newChat();$('#tabs [data-t=chat]').click()};
+$("#clearAll").onclick=()=>{if(confirm("Effacer toutes les conversations ?")){chats=[];cur=null;saveChats();renderHist();renderChat()}};
+$("#exportBtn").onclick=()=>{
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(chats,null,1)],{type:"application/json"}));
+ a.download="conversations-ia-locale.json";a.click();
+};
+$("#importBtn").onclick=()=>$("#importFile").click();
+$("#importFile").onchange=async e=>{
+ try{const d=JSON.parse(await e.target.files[0].text());if(Array.isArray(d)){chats=[...d,...chats];saveChats();renderHist()}}catch{alert("Fichier invalide")}
+};
+async function storage(){
+ try{const e=await navigator.storage.estimate();$("#storeInfo").textContent=`Stockage utilisé : ${(e.usage/1e9).toFixed(2)} Go / ${(e.quota/1e9).toFixed(1)} Go`}catch{}
+}
+
+/* ---------- Init ---------- */
+(async()=>{
+ applyUI();buildGen();
+ $("#ctx").value=S.ctx;$("#ctxV").textContent=S.ctx;
+ $("#presetSel").value=S.preset;$("#sysPrompt").value=S.sys;$("#autoLang").checked=S.autoLang;
+ $("#backendSel").value=S.backend;$("#cRepo").value=S.cRepo;$("#cFile").value=S.cFile;
+ gpuOK=await detectGPU();
+ $("#gpuInfo").textContent=gpuOK?"WebGPU : disponible ✓":"WebGPU : indisponible sur ce navigateur → le moteur CPU sera utilisé automatiquement.";
+ buildModels();
+ cur=chats[0]||null;renderChat();
+})();
+</script>
+</body>
+</html>

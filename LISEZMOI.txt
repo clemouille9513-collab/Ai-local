@@ -1,0 +1,8 @@
+COMPILER L'APK
+
+Le projet utilise GitHub Actions pour compiler l'APK sans installer Android Studio.
+Apres un push, ouvrir l'onglet Actions, choisir "Build APK" et attendre la fin du workflow.
+Dans le run termine, telecharger l'artefact "IA-locale-apk" puis extraire app-debug.apk.
+
+Le moteur llama.cpp WebAssembly (wllama 2.3.1) est embarque sous app/src/main/assets/wllama.
+Cela evite que l'application tente de charger les fichiers du moteur depuis un dossier absent.
